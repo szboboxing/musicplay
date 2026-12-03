@@ -817,6 +817,10 @@
     chartUpdateUI();
     chartResolveUrl(t).then(function (url) {
       if (token !== chartLoadToken) return;
+      // 同源（含 /onl 代理）时恢复 crossOrigin，保证能建 Web Audio 频谱；跨域无 CORS 的上游仍交给 error 钩子降级
+      var sameOrigin = false;
+      try { sameOrigin = new URL(url, location.href).origin === location.origin; } catch (e) {}
+      if (sameOrigin) chartAudio.crossOrigin = 'anonymous';
       chartAudio.src = url;
       chartAudio.volume = Math.max(0, Math.min(100, savedVol)) / 100;
       if (chartDur) chartDur.textContent = t.duration ? fmtTime(t.duration) : '0:00';
@@ -833,7 +837,7 @@
     });
   }
   function chartResolveUrl(t) {
-    if (t.url) return Promise.resolve(t.url);
+    if (t.url) return Promise.resolve(t.proxy ? onlProxy(t.url) : t.url);
     // 酷我：搜索只给 rid / 关键词，播放前按「关键词 + 序号」换取直链
     if (t.source === 'kuwo' && t.keyword) {
       var u = 'https://oiapi.net/api/Kuwo?msg=' + encodeURIComponent(t.keyword) + '&n=' + encodeURIComponent(t.n || 1);
@@ -843,15 +847,20 @@
         t.url = String(d.url).replace(/^http:/, 'https:');   // 页面是 https，直链必须升级
         if (d.song) t.title = d.song;
         if (d.singer) t.artist = d.singer;
-        return t.url;
+        return t.proxy ? onlProxy(t.url) : t.url;
       });
     }
     // 网易云：用 meting 直链接口
     if (t.source === 'netease' && t.songid) {
-      return Promise.resolve('https://api.qijieya.cn/meting/?server=netease&type=url&id=' + encodeURIComponent(t.songid));
+      var m = 'https://api.qijieya.cn/meting/?server=netease&type=url&id=' + encodeURIComponent(t.songid);
+      return Promise.resolve(t.proxy ? onlProxy(m) : m);
     }
     return Promise.reject(new Error('no url'));
   }
+
+  // 第三方音频不带 CORS，直接给 audio 用就没有频谱可分析；
+  // 走 /onl 同源代理后，Web Audio 才能拿到真实数据，示波器才会跟着音乐动
+  function onlProxy(u) { return '/onl?u=' + encodeURIComponent(u); }
 
   /* ---------- 歌词：LRC 解析 / 渲染 / 跟唱高亮 ---------- */
   function lrcParse(text) {
@@ -975,7 +984,7 @@
           title: it.song, artist: it.singer || '', album: it.album || '',
           cover: it.picture || '', source: 'kuwo', keyword: kw, n: idx + 1,
           songid: String(it.rid || ''), duration: Number(it.time) || 0,
-          url: '', lrc: '', lrcUrl: '', full: true
+          url: '', lrc: '', lrcUrl: '', full: true, proxy: true
         });
       });
       return out;
@@ -995,7 +1004,7 @@
           title: it.name, artist: it.artist || '', album: '',
           cover: it.pic || '', source: 'netease', keyword: kw, n: 0,
           songid: id, duration: 0,
-          url: it.url || '', lrc: '', lrcUrl: it.lrc || '', full: true
+          url: it.url || '', lrc: '', lrcUrl: it.lrc || '', full: true, proxy: true
         });
       });
       return out;
