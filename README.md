@@ -11,7 +11,7 @@
 单页媒体站，四个模块：
 
 1. **云端媒体中心** —— 音频 / 视频播放，云端 R2 存储 + 本机文件试听，带上传进度
-2. **热播榜单** —— 网易云音乐（华语 / 飙升）+ Audius（原创 / AI）
+2. **热播榜单** —— 网易云音乐（华语 / 飙升）+ Audius（原创 / AI），支持在线搜索（酷我 / 网易云多音源）、歌词跟唱
 3. **网络电台** —— 54 台，深圳 / 香港 / 广州 / 上海 / 杭州 / 成都 / 国际 / 儿童 / 其他，分组折叠
 4. **网络电视** —— 33 台，央视 9 / 深圳 6 / 香港 6 / 卫视 5 / 城市 5 / 国际 2
 
@@ -26,6 +26,8 @@
 
 ![云端媒体中心与热播榜单](docs/screenshots/home.png)
 
+![热播榜单在线搜索：多音源结果列表，点歌名即可播放](docs/screenshots/search.png)
+
 ![网络电台分组折叠与网络电视](docs/screenshots/radio-tv.png)
 
 ## 目录
@@ -34,11 +36,12 @@
 index.html            首页（媒体中心 / 榜单 / 电台 / 电视）
 admin.html            后台（上传、下载、删除、批量管理、上传进度）
 deploy.ps1            一键发布
-assets/app.js         全部交互：播放器、电台、电视、hls.js 接入
+assets/app.js         全部交互：播放器、榜单搜索与歌词、电台、电视、hls.js 接入
 assets/theme.css      主题与版本皮肤（V1.3.1 暖纸经典 / V1.3.3 青岚玻璃）
 assets/app.css        各模块布局
 functions/media/      云端媒体代理（→ Worker → R2）
 functions/dl/         后台专用下载（Content-Disposition: attachment）
+functions/onl.js      在线音乐音频同源代理（白名单域名，供 Web Audio 取频谱）
 functions/tv/         HLS 代理：解决 http 混合内容 / 防盗链 / 跨域
 functions/api/        榜单、媒体索引、登录
 ```
@@ -63,6 +66,8 @@ cd musicplay
 ## 说明
 
 - 电视里的 CCTV-3 / 5 / 5+ / 13 与深圳 6 台使用官方网页播放器内嵌（无公开 HLS 源）。
+- 榜单搜索聚合酷我（OIAPI）与网易云（Meting）两个音源，按「歌名 + 歌手」去重；歌词优先取音源自带 LRC，缺失时回退 lrclib。
+- 搜索到的音频经 `/onl` 同源代理播放：第三方 CDN 不带 CORS 头，直连会让示波器拿不到频谱；代理仅放行白名单域名（`kuwo.cn` / `qijieya.cn`）。
 - HLS 代理只支持 Cloudflare 允许的端口（80 / 443 / 8080 / 8443），部分国内源在 CF 边缘会 403。
 - 修改静态资源后请同步更新 `index.html` 里的 `?v=YYYYMMDDx`，否则用户会命中旧缓存。
 

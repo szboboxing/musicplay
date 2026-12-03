@@ -11,7 +11,7 @@ export async function onRequestGet({ request }) {
     return new Response('Forbidden', { status: 403 });
   }
 
-  const headers = {};
+  const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36' };
   const range = request.headers.get('Range');
   if (range) headers.Range = range;
 
