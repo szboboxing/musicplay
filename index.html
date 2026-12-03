@@ -8,7 +8,7 @@
 <meta name="description" content="云端媒体中心：在线播放云端音频与视频、加入本机文件试听；下方热播榜单实时更新，点歌名即可播放。">
 <meta name="app-version" content="1.3.3">
 <!--INLINE_CSS-->
-<script src="assets/app.js?v=20261110a" defer></script>
+<script src="assets/app.js?v=20261204a" defer></script>
 <script>
 try{
   var _m = localStorage.getItem('gy_theme') || 'auto';
@@ -117,10 +117,15 @@ try{
       <div><h2>热播榜单</h2><p class="sub" id="chartSub">网上最新最热的歌 · 点歌名即可在线播放</p></div>
     </div>
     <div class="card chart-card">
+      <div class="chart-search">
+        <input id="chartSearchInput" type="search" placeholder="搜索歌曲 / 歌手，回车即可在线播放" autocomplete="off" aria-label="搜索歌曲">
+        <button id="chartSearchBtn" class="chart-search-go" type="button">搜索</button>
+      </div>
       <div class="chart-tabs" id="chartTabs">
         <button type="button" data-board="cn" class="on">华语热播</button>
         <button type="button" data-board="rising">飙升热播</button>
         <button type="button" data-board="original">原创 &amp; AI</button>
+        <button type="button" data-board="search" id="chartSearchTab" class="hide">搜索结果</button>
       </div>
 
       <div class="chart-now" id="chartNow" hidden>
@@ -133,6 +138,9 @@ try{
           <div class="chart-now-name" id="chartNowName">—</div>
         </div>
         <canvas id="chartWave" class="chart-wave" width="960" height="120" aria-label="播放立柱波形图"></canvas>
+        <div class="chart-lyric" id="chartLyric">
+          <p class="lyric-empty">暂无歌词</p>
+        </div>
         <div class="chart-prog">
           <span id="chartTime">0:00</span>
           <div class="chart-seek">

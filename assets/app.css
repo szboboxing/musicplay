@@ -726,3 +726,25 @@ body{
   -webkit-backdrop-filter:none;backdrop-filter:none}
 [data-skin="v131"] .ver-opt.on{box-shadow:0 0 0 3px rgba(210,112,63,.16)}
 
+/* 热播榜单：在线搜索 + 歌词 */
+.chart-search{display:flex;gap:8px;margin:0 0 12px}
+.chart-search input{flex:1;min-width:0;min-height:42px;padding:0 14px;border-radius:12px;
+  border:1px solid var(--line);background:var(--panel-2);color:var(--text);font-size:13px;font-family:inherit}
+.chart-search input:focus{outline:none;border-color:var(--accent)}
+.chart-search input::placeholder{color:var(--muted)}
+.chart-search-go{flex:0 0 auto;min-height:42px;padding:0 18px;border-radius:12px;border:none;cursor:pointer;
+  background:var(--accent);color:#fff;font-size:13px;font-weight:600;font-family:inherit}
+.chart-search-go:hover{filter:brightness(1.06)}
+.chart-tabs button.hide{display:none}
+.chart-lyric{max-height:150px;overflow:auto;margin:10px 0 8px;padding:8px 6px;border-radius:12px;
+  border:1px solid var(--line);background:var(--panel-2);text-align:center;scroll-behavior:smooth}
+.chart-lyric p{margin:0;padding:4px 8px;font-size:12.5px;line-height:1.65;color:var(--muted);
+  border-radius:8px;cursor:pointer;transition:color .16s,background .16s}
+.chart-lyric p:hover{background:var(--bg-soft)}
+.chart-lyric p.on{color:var(--accent);font-weight:700;background:var(--bg-soft)}
+.chart-lyric .lyric-empty{color:var(--muted);cursor:default}
+@media (max-width:760px){
+  .chart-search input,.chart-search-go{min-height:46px;font-size:14px}
+  .chart-lyric{max-height:120px}
+}
+

@@ -559,7 +559,11 @@
   var chartActx = null, chartAnalyser = null, chartBins = null, chartAnalyserFailed = false;
 
   function chartPlaying() { return !!chartAudio && !chartAudio.paused && !chartAudio.ended; }
+  /* 在线搜索（多音源）：搜索结果作为虚拟榜单 'search' 复用播放器与列表 */
+  var onlSongs = [], onlKeyword = '', onlToken = 0, onlBusy = false;
+  var chartLyric = $('chartLyric'), lrcLines = [], lrcActive = -1, lrcToken = 0;
   function chartItems() {
+    if (chartBoard === 'search') return onlSongs;
     var b = (chartsData && chartsData.boards) ? chartsData.boards[chartBoard] : null;
     return (b && b.items) || [];
   }
@@ -804,6 +808,7 @@
     if (tvPauseFn) tvPauseFn();              // 与网络电视互斥
     if (chartNow) chartNow.hidden = false;
     chartWaveResize();
+    chartLyricLoad(t);
     if (chartNowName) chartNowName.textContent = '正在加载 · ' + chartLabel(i);
     if (chartTime) chartTime.textContent = '0:00';
     if (chartDur) chartDur.textContent = t.duration ? fmtTime(t.duration) : '0:00';
@@ -829,7 +834,207 @@
   }
   function chartResolveUrl(t) {
     if (t.url) return Promise.resolve(t.url);
+    // 酷我：搜索只给 rid / 关键词，播放前按「关键词 + 序号」换取直链
+    if (t.source === 'kuwo' && t.keyword) {
+      var u = 'https://oiapi.net/api/Kuwo?msg=' + encodeURIComponent(t.keyword) + '&n=' + encodeURIComponent(t.n || 1);
+      return fetch(u, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+        var d = (j && j.data && !Array.isArray(j.data)) ? j.data : null;
+        if (!d || !d.url) throw new Error('no url');
+        t.url = String(d.url).replace(/^http:/, 'https:');   // 页面是 https，直链必须升级
+        if (d.song) t.title = d.song;
+        if (d.singer) t.artist = d.singer;
+        return t.url;
+      });
+    }
+    // 网易云：用 meting 直链接口
+    if (t.source === 'netease' && t.songid) {
+      return Promise.resolve('https://api.qijieya.cn/meting/?server=netease&type=url&id=' + encodeURIComponent(t.songid));
+    }
     return Promise.reject(new Error('no url'));
+  }
+
+  /* ---------- 歌词：LRC 解析 / 渲染 / 跟唱高亮 ---------- */
+  function lrcParse(text) {
+    var out = [], re = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      var m, times = [], last = 0;
+      re.lastIndex = 0;
+      while ((m = re.exec(line))) {
+        var frac = m[3] ? Number('0.' + m[3]) : 0;
+        times.push(Number(m[1]) * 60 + Number(m[2]) + frac);
+        last = re.lastIndex;
+      }
+      if (!times.length) return;
+      var words = line.slice(last).trim();
+      for (var i = 0; i < times.length; i++) out.push({ t: times[i], s: words });
+    });
+    out.sort(function (a, b) { return a.t - b.t; });
+    return out;
+  }
+  function chartLyricReset(msg) {
+    lrcLines = []; lrcActive = -1;
+    if (chartLyric) chartLyric.innerHTML = '<p class="lyric-empty">' + escapeHtml(msg || '暂无歌词') + '</p>';
+  }
+  function chartLyricShow(lines) {
+    if (!chartLyric) return;
+    chartLyric.innerHTML = '';
+    lines.forEach(function (ln) {
+      var p = document.createElement('p');
+      p.textContent = ln.s || '·';
+      p.addEventListener('click', function () {
+        try { chartAudio.currentTime = Math.max(0, ln.t); } catch (e) {}
+        chartPaint();
+      });
+      chartLyric.appendChild(p);
+    });
+  }
+  function chartLyricSync(time) {
+    if (!lrcLines.length || !chartLyric) return;
+    var idx = -1;
+    for (var i = 0; i < lrcLines.length; i++) {
+      if (lrcLines[i].t <= time + 0.12) idx = i; else break;
+    }
+    if (idx === lrcActive) return;
+    lrcActive = idx;
+    var ps = chartLyric.querySelectorAll('p');
+    for (var j = 0; j < ps.length; j++) ps[j].classList.toggle('on', j === idx);
+    if (idx >= 0 && ps[idx]) {
+      var top = ps[idx].offsetTop - chartLyric.clientHeight / 2 + ps[idx].offsetHeight / 2;
+      try { chartLyric.scrollTo({ top: Math.max(0, top), behavior: 'smooth' }); }
+      catch (e) { chartLyric.scrollTop = Math.max(0, top); }
+    }
+  }
+  function chartLyricLoad(t) {
+    var token = ++lrcToken;
+    chartLyricReset('正在加载歌词…');
+    function done(text) {
+      if (token !== lrcToken) return;
+      var lines = lrcParse(text);
+      if (!lines.length) { chartLyricReset('暂无歌词'); return; }
+      lrcLines = lines; lrcActive = -1;
+      chartLyricShow(lines);
+      chartLyricSync(chartAudio.currentTime || 0);
+    }
+    // 无歌词接口时用 lrclib（公开、带时间轴）兜底
+    function viaLrclib() {
+      var name = String(t.title || '').replace(/[（(][^)）]*[)）]/g, '').trim();
+      var artist = String(t.artist || '').split(/[\/、,&，]/)[0].trim();
+      if (!name) { chartLyricReset('暂无歌词'); return; }
+      var u = 'https://lrclib.net/api/get?track_name=' + encodeURIComponent(name) + (artist ? '&artist_name=' + encodeURIComponent(artist) : '');
+      fetch(u, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        if (token !== lrcToken) return;
+        if (j && j.syncedLyrics) { done(j.syncedLyrics); return; }
+        if (j && j.plainLyrics && chartLyric) {
+          lrcLines = []; lrcActive = -1;
+          chartLyric.innerHTML = '';
+          String(j.plainLyrics).split(/\r?\n/).forEach(function (s) {
+            if (!s.trim()) return;
+            var p = document.createElement('p');
+            p.textContent = s;
+            chartLyric.appendChild(p);
+          });
+          return;
+        }
+        chartLyricReset('暂无歌词');
+      }).catch(function () { if (token === lrcToken) chartLyricReset('暂无歌词'); });
+    }
+    if (t.lrc) { done(t.lrc); return; }
+    var lrcUrl = t.lrcUrl || (t.source === 'netease' && t.songid
+      ? 'https://api.qijieya.cn/meting/?server=netease&type=lrc&id=' + encodeURIComponent(t.songid) : '');
+    if (!lrcUrl) { viaLrclib(); return; }
+    fetch(lrcUrl, { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (text) {
+      if (token !== lrcToken) return;
+      var s = String(text || '').trim();
+      if (s.charAt(0) === '{') {
+        try {
+          var j = JSON.parse(s);
+          s = j.lrc || j.lyric || (j.data && (j.data.lrc || j.data.lyric)) || '';
+        } catch (e) {}
+      }
+      if (lrcParse(s).length) done(s); else viaLrclib();
+    }).catch(function () { if (token === lrcToken) viaLrclib(); });
+  }
+
+  /* ---------- 在线搜索 ---------- */
+  function onlFetchJSON(url, ms) {
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) { try { ctl.abort(); } catch (e) {} } }, ms || 9000);
+    return fetch(url, ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) { clearTimeout(timer); return j; },
+        function (e) { clearTimeout(timer); throw e; });
+  }
+  function onlSearchKuwo(kw) {
+    var url = 'https://oiapi.net/api/Kuwo?msg=' + encodeURIComponent(kw) + '&page=1&limit=24';
+    return onlFetchJSON(url, 9000).then(function (j) {
+      var raw = (j && j.data) ? (Array.isArray(j.data) ? j.data : (j.data.items || [])) : [];
+      var out = [];
+      raw.forEach(function (it, idx) {
+        if (!it || !it.song) return;
+        out.push({
+          title: it.song, artist: it.singer || '', album: it.album || '',
+          cover: it.picture || '', source: 'kuwo', keyword: kw, n: idx + 1,
+          songid: String(it.rid || ''), duration: Number(it.time) || 0,
+          url: '', lrc: '', lrcUrl: '', full: true
+        });
+      });
+      return out;
+    });
+  }
+  function onlSearchNetease(kw) {
+    var url = 'https://api.qijieya.cn/meting/?type=search&id=' + encodeURIComponent(kw) + '&limit=20&server=netease';
+    return onlFetchJSON(url, 8000).then(function (j) {
+      if (!Array.isArray(j)) return [];
+      var out = [];
+      j.forEach(function (it) {
+        if (!it || !it.name) return;
+        var id = '';
+        try { id = new URL(it.url || '', location.href).searchParams.get('id') || ''; } catch (e) {}
+        if (!it.url && !id) return;
+        out.push({
+          title: it.name, artist: it.artist || '', album: '',
+          cover: it.pic || '', source: 'netease', keyword: kw, n: 0,
+          songid: id, duration: 0,
+          url: it.url || '', lrc: '', lrcUrl: it.lrc || '', full: true
+        });
+      });
+      return out;
+    });
+  }
+  function onlSyncTab() {
+    var tab = $('chartSearchTab');
+    if (tab) tab.classList.toggle('hide', !(onlBusy || onlSongs.length || chartBoard === 'search'));
+  }
+  function onlDoSearch(kw) {
+    kw = String(kw || '').trim();
+    if (!kw) return;
+    onlKeyword = kw;
+    var token = ++onlToken;
+    onlBusy = true;
+    onlSongs = [];
+    chartBoard = 'search';
+    chartIdx = -1;
+    try { chartAudio.pause(); } catch (e) {}
+    if (chartNow) chartNow.hidden = true;
+    onlSyncTab();
+    chartRender();
+    Promise.allSettled([onlSearchKuwo(kw), onlSearchNetease(kw)]).then(function (res) {
+      if (token !== onlToken) return;
+      var seen = {}, out = [];
+      res.forEach(function (r) {
+        if (r.status !== 'fulfilled' || !r.value) return;
+        r.value.forEach(function (t) {
+          var k = String(t.title + '|' + t.artist).toLowerCase().replace(/\s+/g, '');
+          if (seen[k]) return;
+          seen[k] = 1;
+          out.push(t);
+        });
+      });
+      onlSongs = out;
+      onlBusy = false;
+      onlSyncTab();
+      chartRender();
+    });
   }
 
   if (chartAudio) {
@@ -842,6 +1047,7 @@
       chartUpdateUI();
     });
     chartAudio.addEventListener('timeupdate', chartPaint);
+    chartAudio.addEventListener('timeupdate', function () { chartLyricSync(chartAudio.currentTime || 0); });
     chartAudio.addEventListener('durationchange', chartPaint);
     chartAudio.addEventListener('loadedmetadata', chartPaint);
     chartAudio.addEventListener('error', function () {
@@ -913,28 +1119,55 @@
     if (!btn) return;
     var key = btn.getAttribute('data-board');
     if (!key || key === chartBoard) return;
+    if (key === 'search') {
+      if (!onlSongs.length && !onlBusy) return;
+      chartBoard = 'search';
+      chartIdx = -1; chartSeeking = false;
+      try { chartAudio.pause(); } catch (e) {}
+      if (chartNow) chartNow.hidden = true;
+      onlSyncTab();
+      chartRender();
+      return;
+    }
     chartBoard = key;
     try { localStorage.setItem(CHART_KEY, key); } catch (e) {}
     chartIdx = -1; chartSeeking = false;
     try { chartAudio.pause(); } catch (e) {}
     if (chartNow) chartNow.hidden = true;
+    onlSyncTab();
     chartRender();
   });
 
-  function chartRender() {
-    if (!chartList) return;
-    var board = (chartsData && chartsData.boards && chartsData.boards[chartBoard]) || {};
-    if (chartSub) chartSub.textContent = (board.sub || '网上最新最热的歌') + ' · 点歌名即可在线播放';
+  (function () {
+    var input = $('chartSearchInput'), go = $('chartSearchBtn');
+    if (!input) return;
+    if (go) go.addEventListener('click', function () { onlDoSearch(input.value); });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); onlDoSearch(input.value); }
+    });
+    input.addEventListener('search', function () { onlDoSearch(input.value); });
+  })();
+
+  function chartRenderSearch() {
     var tabs = chartTabs ? chartTabs.querySelectorAll('button[data-board]') : [];
     for (var k = 0; k < tabs.length; k++) tabs[k].classList.toggle('on', tabs[k].getAttribute('data-board') === chartBoard);
-    var items = board.items || [];
-    if (!items.length) {
-      var msg = (chartsData && chartsData.error) ? '榜单暂时抓取失败，稍后再试'
-        : '这个榜单暂时没有数据，稍后再试';
-      chartList.innerHTML = '<p class="hint chart-loading">' + escapeHtml(msg) + '</p>';
+    if (chartSub) {
+      chartSub.textContent = onlBusy
+        ? ('正在搜索「' + onlKeyword + '」…')
+        : (onlSongs.length
+          ? ('搜索「' + onlKeyword + '」· 共 ' + onlSongs.length + ' 首 · 点歌名即可在线播放')
+          : ('搜索「' + onlKeyword + '」· 没有找到结果'));
+    }
+    if (!onlSongs.length) {
+      chartList.innerHTML = '<p class="hint chart-loading">'
+        + (onlBusy ? '正在搜索，请稍候…' : '没找到相关歌曲，换个关键词再试试') + '</p>';
       chartUpdateUI();
       return;
     }
+    chartRenderList(onlSongs);
+  }
+
+  function chartRenderList(items) {
     chartList.innerHTML = '';
     items.forEach(function (t, i) {
       var b = document.createElement('button');
@@ -961,6 +1194,24 @@
     chartWaveResize();
   }
 
+  function chartRender() {
+    if (!chartList) return;
+    if (chartBoard === 'search') { chartRenderSearch(); return; }
+    var board = (chartsData && chartsData.boards && chartsData.boards[chartBoard]) || {};
+    if (chartSub) chartSub.textContent = (board.sub || '网上最新最热的歌') + ' · 点歌名即可在线播放';
+    var tabs = chartTabs ? chartTabs.querySelectorAll('button[data-board]') : [];
+    for (var k = 0; k < tabs.length; k++) tabs[k].classList.toggle('on', tabs[k].getAttribute('data-board') === chartBoard);
+    var items = board.items || [];
+    if (!items.length) {
+      var msg = (chartsData && chartsData.error) ? '榜单暂时抓取失败，稍后再试'
+        : '这个榜单暂时没有数据，稍后再试';
+      chartList.innerHTML = '<p class="hint chart-loading">' + escapeHtml(msg) + '</p>';
+      chartUpdateUI();
+      return;
+    }
+    chartRenderList(items);
+  }
+
   /* 榜单数据（服务端抓取 + 缓存） */
   function loadCharts() {
     fetch('/api/charts', { cache: 'no-store' }).then(function (r) {
@@ -971,7 +1222,7 @@
         return;
       }
       chartsData = data;
-      if (data.boards && !data.boards[chartBoard]) chartBoard = 'cn';
+      if (chartBoard !== 'search' && data.boards && !data.boards[chartBoard]) chartBoard = 'cn';
       chartRender();
     }).catch(function () {
       chartList.innerHTML = '<p class="hint chart-loading">榜单暂时抓取失败，稍后再试</p>';
