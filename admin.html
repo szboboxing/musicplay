@@ -134,6 +134,7 @@ try{
       <button id="catAdd" class="btn primary" type="button">＋ 新建分类</button>
     </div>
     <div class="cat-list" id="catList"><p class="hint" style="margin:0">正在读取分类…</p></div>
+    <p class="hint" id="catSummary" style="margin-top:12px"></p>
   </section>
 
   <section class="block">
@@ -364,17 +365,31 @@ try{
   }
   function renderCatList() {
     var box = $('catList'); if (!box) return;
+    var stat = {}, uncat = { n: 0, bytes: 0 }, totalBytes = 0;
+    cats.forEach(function (c) { stat[c.id] = { n: 0, bytes: 0 }; });
+    music.forEach(function (t) {
+      var b = Number(t.size) || 0, cid = t.cat || '';
+      totalBytes += b;
+      if (cid && stat[cid]) { stat[cid].n++; stat[cid].bytes += b; }
+      else { uncat.n++; uncat.bytes += b; }
+    });
     if (!cats.length) {
       box.innerHTML = '<p class="hint" style="margin:0">还没有分类，新建后可在上方表格里把文件移动进去。</p>';
-      return;
+    } else {
+      box.innerHTML = cats.map(function (c) {
+        var s = stat[c.id];
+        return '<span class="cat-item"><span class="nm">' + escapeHtml(c.name) + '</span>' +
+          '<span class="cnt">' + s.n + ' 个 · ' + (s.bytes ? fmtSize(s.bytes) : '0 B') + '</span>' +
+          '<button type="button" data-ca="rename" data-cid="' + escapeHtml(c.id) + '">改名</button>' +
+          '<button type="button" data-ca="del" data-cid="' + escapeHtml(c.id) + '">删除</button></span>';
+      }).join('');
     }
-    box.innerHTML = cats.map(function (c) {
-      var n = music.filter(function (t) { return (t.cat || '') === c.id; }).length;
-      return '<span class="cat-item"><span class="nm">' + escapeHtml(c.name) + '</span>' +
-        '<span class="cnt">' + n + ' 个</span>' +
-        '<button type="button" data-ca="rename" data-cid="' + escapeHtml(c.id) + '">改名</button>' +
-        '<button type="button" data-ca="del" data-cid="' + escapeHtml(c.id) + '">删除</button></span>';
-    }).join('');
+    var sum = $('catSummary');
+    if (sum) {
+      sum.textContent = '共 ' + music.length + ' 个文件 · 总大小 ' + (totalBytes ? fmtSize(totalBytes) : '0 B') +
+        '（已分类 ' + (music.length - uncat.n) + ' 个 · ' + (totalBytes - uncat.bytes ? fmtSize(totalBytes - uncat.bytes) : '0 B') +
+        '，未分类 ' + uncat.n + ' 个 · ' + (uncat.bytes ? fmtSize(uncat.bytes) : '0 B') + '）';
+    }
   }
   function renderCats() {
     renderCatOptions();
