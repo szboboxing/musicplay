@@ -75,6 +75,17 @@
 .big-list .mus-item .dur{font-size:12px}
 .side-foot{margin-top:10px}
 
+/* 云端歌单分类分组（点分类标题展开 / 收起） */
+.mcat{margin:0 0 6px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2);overflow:hidden}
+.mcat-h{display:flex;align-items:center;gap:8px;padding:9px 10px;font-size:12px;font-weight:700;
+  color:var(--accent);cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+.mcat-h .car{font-style:normal;font-size:10px;opacity:.65;transition:transform .18s;flex:0 0 auto}
+.mcat-h .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mcat-h .cnt{margin-left:auto;font-size:11px;font-weight:600;opacity:.72;flex:0 0 auto}
+.mcat.closed .mcat-h .car{transform:rotate(-90deg)}
+.mcat.closed .mcat-body{display:none}
+.mcat-body{display:flex;flex-direction:column;gap:2px;padding:0 6px 6px}
+
 /* ---------- 榜单放大一点 ---------- */
 .chart-card{padding:18px}
 .chart-list{max-height:min(64vh,620px)}

@@ -37,6 +37,7 @@ function publicTrack(t, env) {
     video: /^video\//.test(type),
     createdAt: t.createdAt || 0,
     enabled: !!t.enabled,
+    cat: String(t.category || ''),
     src: (base ? base + '/' + t.key : '/media/' + t.key)
   };
 }
@@ -75,11 +76,13 @@ export async function onRequestPost({ request, env }) {
     const duration = Number(url.searchParams.get('duration')) || 0;
     const type = String(url.searchParams.get('type') || request.headers.get('Content-Type') || '')
       .split(';')[0].trim().toLowerCase();
+    const cat = String(url.searchParams.get('cat') || '').slice(0, 24);
 
     // 原始二进制流式转发：不读入内存、不设体积上限（视频原样上传）
     const qs = '/upload?name=' + encodeURIComponent(name) +
       '&duration=' + (isFinite(duration) ? duration : 0) +
-      '&type=' + encodeURIComponent(type);
+      '&type=' + encodeURIComponent(type) +
+      '&cat=' + encodeURIComponent(cat);
     const res = await callMedia(env, qs, {
       method: 'POST',
       headers: { 'Content-Type': type || 'application/octet-stream' },
@@ -103,10 +106,12 @@ export async function onRequestPatch({ request, env }) {
   if (!(await isAdmin(request, env))) return json({ error: { message: '需要先登录后台' } }, 401);
   try {
     const body = await request.json();
+    const payload = { tracks: body.tracks || [] };
+    if (Array.isArray(body.cats)) payload.cats = body.cats;
     const res = await callMedia(env, '/update', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tracks: body.tracks || [] })
+      body: JSON.stringify(payload)
     });
     const out = await res.json().catch(() => ({}));
     return json(out, res.status);

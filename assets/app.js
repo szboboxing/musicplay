@@ -79,9 +79,12 @@
   var musMode = $('musMode'), musList = $('musList'), musCount = $('musCount');
   var musVol = $('musVol'), musVolTxt = $('musVolTxt'), musMute = $('musMute');
   var musBufBar = $('musBufBar'), musPlayedBar = $('musPlayedBar');
-  var musPager = $('musPager'), musPageInfo = $('musPageInfo');
-  var musPrevPage = $('musPrevPage'), musNextPage = $('musNextPage');
-  var PAGE_SIZE = 8, listPage = 0;     // 歌单按上传时间倒序，每页 8 条
+  var CATS = [];                        // 云端歌单分类（后台维护，[{id,name}]）
+  var FOLD_KEY = 'mp_mus_cat_fold';
+  var foldedCats = (function () {
+    try { return new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || '[]')); } catch (e) { return new Set(); }
+  })();
+  function saveFolded() { try { localStorage.setItem(FOLD_KEY, JSON.stringify(Array.from(foldedCats))); } catch (e) {} }
   var seeking = false, seekTimer = 0, pendingSeek = null;
 
   function fmtTime(s) {
@@ -106,7 +109,6 @@
   function sortTracks() {              // 上传时间倒序：最新的排最前（时间相同保持原有顺序）
     TRACKS.sort(function (a, b) { return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0); });
   }
-  function pageOfTrack(idx) { return Math.floor(idx / PAGE_SIZE); }
   function trackName() {
     var t = TRACKS[trackIdx];
     return (t && (t.name || '媒体')) || '媒体';
@@ -119,37 +121,91 @@
     return 0;
   }
 
+  function toggleCat(w) {              // 分类折叠（记忆折叠状态）
+    if (!w) return;
+    var id = w.getAttribute('data-cat') || '';
+    var closed = w.classList.toggle('closed');
+    var h = w.querySelector('.mcat-h');
+    if (h) h.setAttribute('aria-expanded', closed ? 'false' : 'true');
+    if (closed) foldedCats.add(id); else foldedCats.delete(id);
+    saveFolded();
+  }
+  function ensureVisible(i) {          // 当前曲目所在分类若已折叠，先展开
+    if (!musList) return;
+    var el = musList.querySelector('.mus-item[data-i="' + i + '"]');
+    if (!el) return;
+    var g = el.parentNode;
+    while (g && g !== musList && !(g.classList && g.classList.contains('mcat'))) g = g.parentNode;
+    if (g && g !== musList && g.classList.contains('closed')) toggleCat(g);
+  }
   function renderList() {
     if (!musList) return;
     var total = TRACKS.length;
-    var pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-    if (listPage > pages - 1) listPage = pages - 1;
-    if (listPage < 0) listPage = 0;
-    var start = listPage * PAGE_SIZE;
+    var groups = [], map = {};
+    function group(id, name) {
+      if (map.hasOwnProperty(id)) return map[id];
+      var g = { id: id, name: name, items: [] };
+      map[id] = g; groups.push(g); return g;
+    }
+    CATS.forEach(function (c) { group(String(c.id), c.name); });
+    TRACKS.forEach(function (t, i) {
+      if (t.local) { group('__local', '本机文件').items.push(i); return; }
+      var cid = String(t.cat || '');
+      if (cid && map[cid]) { map[cid].items.push(i); return; }
+      group('', '未分类').items.push(i);
+    });
+    // 固定顺序：后台分类 → 未分类 → 本机文件
+    var ordered = groups.filter(function (g) { return g.id !== '' && g.id !== '__local'; })
+      .concat(groups.filter(function (g) { return g.id === ''; }))
+      .concat(groups.filter(function (g) { return g.id === '__local'; }));
+
     musList.innerHTML = '';
     musCount.textContent = total ? (total + ' 首') : '无';
+    if (!total) {
+      musList.innerHTML = '<p class="hint" style="padding:12px 4px">暂无云端曲目</p>';
+      return;
+    }
     var newest = newestIndex();
-    TRACKS.slice(start, start + PAGE_SIZE).forEach(function (t, k) {
-      var i = start + k;
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'mus-item' + (i === trackIdx ? ' on' : '');
-      b.setAttribute('data-i', String(i));
-      var isNew = Number(t.createdAt) > 0 && i === newest;
-      b.innerHTML =
-        '<span class="idx">' + (i === trackIdx && isPlaying() ? '♪' : (i + 1)) + '</span>' +
-        '<span class="nm">' + escapeHtml(t.name || '媒体') + '</span>' +
-        (isNew ? '<span class="tag">新</span>' : '') +
-        (t.video ? '<span class="tag">视频</span>' : '') +
-        (t.local ? '<span class="tag">本机</span>' : '') +
-        '<span class="dur">' + (t.duration ? fmtTime(t.duration) : '') + '</span>';
-      b.addEventListener('click', function () { loadTrack(i, true); });
-      musList.appendChild(b);
+    ordered.forEach(function (g) {
+      if (!g.items.length) return;
+      var w = document.createElement('div');
+      w.className = 'mcat' + (foldedCats.has(g.id) ? ' closed' : '');
+      w.setAttribute('data-cat', g.id);
+      var h = document.createElement('div');
+      h.className = 'mcat-h';
+      h.setAttribute('role', 'button');
+      h.setAttribute('tabindex', '0');
+      h.setAttribute('aria-expanded', w.classList.contains('closed') ? 'false' : 'true');
+      h.innerHTML = '<i class="car">▾</i><span class="nm">' + escapeHtml(g.name) + '</span>' +
+        '<span class="cnt">' + g.items.length + ' 首</span>';
+      h.addEventListener('click', function () { toggleCat(w); });
+      h.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCat(w); }
+      });
+      w.appendChild(h);
+      var body = document.createElement('div');
+      body.className = 'mcat-body';
+      g.items.forEach(function (i, k) {
+        var t = TRACKS[i];
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mus-item' + (i === trackIdx ? ' on' : '');
+        b.setAttribute('data-i', String(i));
+        b.setAttribute('data-n', String(k + 1));
+        var isNew = Number(t.createdAt) > 0 && i === newest;
+        b.innerHTML =
+          '<span class="idx">' + (i === trackIdx && isPlaying() ? '♪' : (k + 1)) + '</span>' +
+          '<span class="nm">' + escapeHtml(t.name || '媒体') + '</span>' +
+          (isNew ? '<span class="tag">新</span>' : '') +
+          (t.video ? '<span class="tag">视频</span>' : '') +
+          (t.local ? '<span class="tag">本机</span>' : '') +
+          '<span class="dur">' + (t.duration ? fmtTime(t.duration) : '') + '</span>';
+        b.addEventListener('click', function () { loadTrack(i, true); });
+        body.appendChild(b);
+      });
+      w.appendChild(body);
+      musList.appendChild(w);
     });
-    if (musPageInfo) musPageInfo.textContent = (listPage + 1) + ' / ' + pages;
-    if (musPrevPage) musPrevPage.disabled = listPage <= 0;
-    if (musNextPage) musNextPage.disabled = listPage >= pages - 1;
-    if (musPager) musPager.hidden = total === 0;
   }
   function updateListState() {
     if (!musList) return;
@@ -158,7 +214,7 @@
       var el = items[k], i = Number(el.getAttribute('data-i'));
       el.classList.toggle('on', i === trackIdx);
       var idx = el.querySelector('.idx');
-      if (idx) idx.textContent = (i === trackIdx && isPlaying()) ? '♪' : (i + 1);
+      if (idx) idx.textContent = (i === trackIdx && isPlaying()) ? '♪' : (el.getAttribute('data-n') || (i + 1));
     }
   }
 
@@ -247,7 +303,7 @@
     musSeek.value = 0;
     paintBars(0, 0);
     setPlayUI();
-    if (pageOfTrack(trackIdx) !== listPage) { listPage = pageOfTrack(trackIdx); renderList(); }
+    ensureVisible(trackIdx);
     if (!currentVideo) { sizeWave(); startWave(); }
     if (autoplay) startPlay();
   }
@@ -344,8 +400,6 @@
     loadTrack(player.src && player.currentTime > 3 ? trackIdx : trackIdx - 1, true);
   });
   $('musNext').addEventListener('click', function () { loadTrack(trackIdx + 1, true); });
-  if (musPrevPage) musPrevPage.addEventListener('click', function () { listPage--; renderList(); });
-  if (musNextPage) musNextPage.addEventListener('click', function () { listPage++; renderList(); });
   musMode.addEventListener('click', function () {
     playMode = playMode === 'one' ? 'seq' : 'one';
     try { localStorage.setItem(MODE_KEY, playMode); } catch (e) {}
@@ -402,7 +456,6 @@
     sortTracks();                       // 本机新加的也按时间排到最前
     var at = findSrc(added[0].src);
     if (at < 0) at = 0;
-    listPage = Math.max(0, pageOfTrack(at));
     renderList();
     loadTrack(at, true);
     var hasVideo = added.some(function (t) { return t.video; });
@@ -512,11 +565,20 @@
   sizeWave();
   startWave();
 
-  /* 曲库从后台同步（云端媒体中心可增删/排序/停用音频与视频）；默认选中最近上传的一个 */
-  fetch('/api/music', { cache: 'no-store' }).then(function (r) {
-    return r.ok ? r.json() : null;
-  }).then(function (list) {
-    if (!Array.isArray(list) || !list.length) return;
+  /* 曲库与分类从后台同步（云端媒体中心可增删/排序/停用音频与视频，按分类分组折叠）；默认选中最近上传的一个 */
+  function fetchJson(url) {
+    return fetch(url, { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+  }
+  Promise.all([fetchJson('/api/music'), fetchJson('/api/cats')]).then(function (res) {
+    var list = res[0], catData = res[1];
+    CATS = (catData && Array.isArray(catData.cats) ? catData.cats : []).filter(function (c) {
+      return c && c.id && c.name;
+    }).map(function (c) {
+      return { id: String(c.id), name: String(c.name) };
+    });
+    if (!Array.isArray(list) || !list.length) { renderList(); return; }
     var remote = list.filter(function (t) { return t.src; }).map(function (t) {
       var tp = String(t.type || '').toLowerCase();
       return {
@@ -524,20 +586,19 @@
         name: t.name || '媒体',
         duration: Number(t.duration) || 0,
         createdAt: Number(t.createdAt) || 0,
+        cat: String(t.cat || ''),
         video: !!t.video || /^video\//.test(tp)
       };
     });
-    if (!remote.length) return;
     var locals = TRACKS.filter(function (t) { return t.local; });
     TRACKS = remote.concat(locals);
     sortTracks();                       // 上传时间倒序：最新在最前
     var keep = curSrc ? findSrc(curSrc) : -1;
     trackIdx = keep >= 0 ? keep : newestIndex();
-    listPage = Math.max(0, pageOfTrack(trackIdx));
     renderList();
     setPlayUI();
     updateProgress();
-  }).catch(function () {});
+  });
 
   /* ---------- 热播榜单：抓网络最新热播歌（华语 / 飙升 / 原创 / AI），点歌名在线播放 ---------- */
   var CHART_KEY = 'mp_chart_board';

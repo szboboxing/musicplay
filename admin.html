@@ -34,6 +34,17 @@ try{
   .act-btns button{min-height:36px;padding:0 10px;border-radius:9px;border:1px solid var(--line);
     background:var(--panel-2);color:var(--text);font-size:12px;cursor:pointer;font-family:inherit}
   .act-btns button:hover{background:var(--bg-soft)}
+  /* 歌单分类管理 */
+  .cat-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .cat-item{display:inline-flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--line);
+    border-radius:12px;background:var(--panel-2);font-size:13px}
+  .cat-item .nm{font-weight:600}
+  .cat-item .cnt{font-size:11px;color:var(--muted)}
+  .cat-item button{min-height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--line);
+    background:var(--panel);color:var(--text);font-size:12px;cursor:pointer;font-family:inherit}
+  .cat-item button:hover{background:var(--bg-soft)}
+  .cat-sel{min-height:34px;max-width:160px;padding:0 8px;border-radius:9px;border:1px solid var(--line);
+    background:var(--panel-2);color:var(--text);font-size:12px;font-family:inherit;cursor:pointer}
   @media(max-width:760px){
     .admin-table-wrap{background:transparent;box-shadow:none;overflow:visible}
     .admin-table-wrap .data-table{display:block;min-width:0;background:transparent;font-size:13px}
@@ -81,6 +92,7 @@ try{
         <option value="128" selected>音频 128 kbps · 推荐</option>
         <option value="192">音频 192 kbps · 高音质</option>
       </select>
+      <select id="musicUploadCat" title="本次上传归入的分类"></select>
       <input type="file" id="musicInput" accept="audio/*,video/*,.mp3,.wav,.m4a,.ogg,.flac,.aac,.mp4,.webm,.mov,.m4v,.ogv" multiple hidden>
       <span class="grow"></span>
       <button id="btnMusicDl" class="btn ghost" type="button" disabled>下载选中</button>
@@ -94,8 +106,8 @@ try{
 
     <div class="admin-table-wrap">
       <table class="data-table">
-        <thead><tr><th class="pick"><input type="checkbox" id="musicAll" title="全选本页" aria-label="全选本页"></th><th>#</th><th>名称</th><th>类型</th><th>时长</th><th>大小</th><th>状态</th><th>操作</th></tr></thead>
-        <tbody id="musicBody"><tr><td colspan="8" class="hint">正在读取…</td></tr></tbody>
+        <thead><tr><th class="pick"><input type="checkbox" id="musicAll" title="全选本页" aria-label="全选本页"></th><th>#</th><th>名称</th><th>分类</th><th>类型</th><th>时长</th><th>大小</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody id="musicBody"><tr><td colspan="9" class="hint">正在读取…</td></tr></tbody>
       </table>
     </div>
     <div class="admin-pager" id="musicPager">
@@ -113,11 +125,26 @@ try{
 
   <section class="block">
     <div class="block-head">
+      <span class="badge b-teal">类</span>
+      <div><h2>歌单分类</h2><p class="sub">首页云端歌单按分类分组折叠显示；可在下方表格里逐个移动，或上传时直接选择分类</p></div>
+    </div>
+    <div class="admin-toolbar">
+      <input id="catNewName" type="text" maxlength="20" placeholder="新分类名称，如：轻音乐" aria-label="新分类名称"
+        style="min-height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);font-family:inherit;font-size:14px">
+      <button id="catAdd" class="btn primary" type="button">＋ 新建分类</button>
+    </div>
+    <div class="cat-list" id="catList"><p class="hint" style="margin:0">正在读取分类…</p></div>
+  </section>
+
+  <section class="block">
+    <div class="block-head">
       <span class="badge b-teal">说</span>
       <div><h2>说明</h2><p class="sub">曲库变更在首页约 1 秒内生效</p></div>
     </div>
     <div class="card">
       <ul class="dot-list">
+        <li>「分类」可在表格里逐个移动，上传时也能直接选择；首页云端歌单会按分类分组，点分类标题可展开 / 收起。</li>
+        <li>删除分类不会删文件，其中的文件会回到「未分类」；重命名只改分类名，不影响文件。</li>
         <li>「启用 / 停用」只影响首页是否展示，云端文件不会删除，随时可再启用。</li>
         <li>「重命名」只改显示名，链接与播放进度不受影响。</li>
         <li>「删除」会同时移除云端文件与索引，所有访客都无法再播放。</li>
@@ -193,6 +220,8 @@ try{
   /* ---------------- 云端媒体中心管理（R2 云端存储：音频 + 视频） ---------------- */
   var music = [];
   var musicLoading = false;
+  var cats = [];                  // 歌单分类 [{id,name}]
+  var catsLoaded = false;
   var musicAudio = new Audio();
   var musicPlayingKey = '';
 
@@ -317,6 +346,100 @@ try{
   function sortMusic() {
     music.sort(function (a, b) { return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0); });
   }
+
+  /* ---- 歌单分类：读取 / 渲染 / 新建改名删除 ---- */
+  function catName(id) {
+    for (var i = 0; i < cats.length; i++) { if (cats[i].id === id) return cats[i].name; }
+    return '';
+  }
+  function newCatId() { return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+  function renderCatOptions() {
+    var sel = $('musicUploadCat');
+    if (!sel) return;
+    var keep = sel.value || '';
+    sel.innerHTML = '<option value="">上传到：未分类</option>' + cats.map(function (c) {
+      return '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(c.name) + '</option>';
+    }).join('');
+    sel.value = cats.some(function (c) { return c.id === keep; }) ? keep : '';
+  }
+  function renderCatList() {
+    var box = $('catList'); if (!box) return;
+    if (!cats.length) {
+      box.innerHTML = '<p class="hint" style="margin:0">还没有分类，新建后可在上方表格里把文件移动进去。</p>';
+      return;
+    }
+    box.innerHTML = cats.map(function (c) {
+      var n = music.filter(function (t) { return (t.cat || '') === c.id; }).length;
+      return '<span class="cat-item"><span class="nm">' + escapeHtml(c.name) + '</span>' +
+        '<span class="cnt">' + n + ' 个</span>' +
+        '<button type="button" data-ca="rename" data-cid="' + escapeHtml(c.id) + '">改名</button>' +
+        '<button type="button" data-ca="del" data-cid="' + escapeHtml(c.id) + '">删除</button></span>';
+    }).join('');
+  }
+  function renderCats() {
+    renderCatOptions();
+    renderCatList();
+  }
+  function loadCats() {
+    return fetch('/api/cats', { cache: 'no-store', credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (o) {
+        if (o && Array.isArray(o.cats)) {
+          cats = o.cats.filter(function (c) { return c && c.id && c.name; });
+          catsLoaded = true;
+        }
+        renderCats();
+      })
+      .catch(function () {});
+  }
+  function saveCats(msg) {
+    return saveMusic().then(function (ok) {
+      if (ok) { renderCats(); renderMusic(); toast(msg); }
+      return ok;
+    });
+  }
+  if ($('catAdd')) {
+    $('catAdd').addEventListener('click', function () {
+      var inp = $('catNewName');
+      var name = String(inp.value || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+      if (!name) { toast('请输入分类名称'); return; }
+      if (cats.some(function (c) { return c.name === name; })) { toast('已有同名分类'); return; }
+      cats.push({ id: newCatId(), name: name });
+      catsLoaded = true;
+      inp.value = '';
+      saveCats('已新建分类「' + name + '」');
+    });
+    $('catNewName').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); $('catAdd').click(); }
+    });
+  }
+  if ($('catList')) {
+    $('catList').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button') : null;
+      if (!b) return;
+      var ca = b.getAttribute('data-ca'), cid = b.getAttribute('data-cid');
+      var c = null;
+      for (var i = 0; i < cats.length; i++) { if (cats[i].id === cid) { c = cats[i]; break; } }
+      if (!c) return;
+      if (ca === 'rename') {
+        var nn = prompt('新的分类名称', c.name);
+        if (nn == null) return;
+        nn = String(nn).replace(/\s+/g, ' ').trim().slice(0, 20);
+        if (!nn || nn === c.name) return;
+        if (cats.some(function (x) { return x.name === nn && x.id !== c.id; })) { toast('已有同名分类'); return; }
+        c.name = nn;
+        saveCats('已把分类改名为「' + nn + '」');
+      } else if (ca === 'del') {
+        var n = music.filter(function (t) { return (t.cat || '') === c.id; }).length;
+        if (!confirm('确定删除分类「' + c.name + '」？' +
+          (n ? ('其中 ' + n + ' 个文件会移到「未分类」。') : '') )) return;
+        cats = cats.filter(function (x) { return x.id !== c.id; });
+        music.forEach(function (t) { if ((t.cat || '') === c.id) t.cat = ''; });
+        catsLoaded = true;
+        saveCats('已删除分类「' + c.name + '」');
+      }
+    });
+  }
   function renderMusic() {
     var body = $('musicBody'); if (!body) return;
     var total = music.length;
@@ -325,7 +448,7 @@ try{
     if (musicPage < 0) musicPage = 0;
     var start = musicPage * MUSIC_PAGE_SIZE;
     if (!total) {
-      body.innerHTML = '<tr><td colspan="8" class="hint">暂无媒体文件，点上方「上传音频 / 视频」添加</td></tr>';
+      body.innerHTML = '<tr><td colspan="9" class="hint">暂无媒体文件，点上方「上传音频 / 视频」添加</td></tr>';
     } else {
       body.innerHTML = '';
       music.slice(start, start + MUSIC_PAGE_SIZE).forEach(function (t, k) {
@@ -335,6 +458,13 @@ try{
           '<td data-label="选择"><input type="checkbox" class="mchk" data-k="' + escapeHtml(t.key) + '"' + (on ? ' checked' : '') + ' aria-label="选择"></td>' +
           '<td data-label="#">' + (i + 1) + '</td>' +
           '<td data-label="名称"><strong>' + escapeHtml(t.name) + '</strong></td>' +
+          '<td data-label="分类"><select class="cat-sel" data-i="' + i + '" aria-label="分类">' +
+            '<option value="">未分类</option>' +
+            cats.map(function (c) {
+              return '<option value="' + escapeHtml(c.id) + '"' +
+                ((t.cat || '') === c.id ? ' selected' : '') + '>' + escapeHtml(c.name) + '</option>';
+            }).join('') +
+          '</select></td>' +
           '<td data-label="类型"><span class="chip' + (isV ? ' video' : '') + '">' + (isV ? '视频' : '音频') + '</span></td>' +
           '<td data-label="时长" class="hint">' + fmtDur(t.duration) + '</td>' +
           '<td data-label="大小" class="hint">' + fmtSize(t.size) + '</td>' +
@@ -371,6 +501,7 @@ try{
       .then(function (list) {
         music = Array.isArray(list) ? list : [];
         sortMusic();
+        renderCats();
         renderMusic();
         var on = music.filter(function (t) { return t.enabled; }).length;
         var vids = music.filter(isVideoTrack).length;
@@ -385,9 +516,10 @@ try{
   function saveMusic() {
     var payload = {
       tracks: music.map(function (t) {
-        return { id: t.id, name: t.name, key: t.key, size: t.size, duration: t.duration, type: t.type || '', createdAt: t.createdAt || 0, enabled: !!t.enabled };
+        return { id: t.id, name: t.name, key: t.key, size: t.size, duration: t.duration, type: t.type || '', cat: t.cat || '', createdAt: t.createdAt || 0, enabled: !!t.enabled };
       })
     };
+    if (catsLoaded) payload.cats = cats.map(function (c) { return { id: c.id, name: c.name }; });
     musicHint('正在保存…');
     return fetch('/api/music', {
       method: 'PATCH',
@@ -398,6 +530,7 @@ try{
       return r.json().catch(function () { return {}; }).then(function (out) {
         if (!r.ok) throw new Error(apiError(r, out, '保存失败'));
         renderMusic();
+        renderCatList();
         musicHint('已保存 · 首页约 1 秒内生效');
         return true;
       });
@@ -515,6 +648,15 @@ try{
     });
     $('musicBody').addEventListener('change', function (e) {
       var c = e.target;
+      if (c && c.classList && c.classList.contains('cat-sel')) {
+        var ci = +c.getAttribute('data-i');
+        if (music[ci]) {
+          music[ci].cat = c.value || '';
+          var nm = c.value ? catName(c.value) : '未分类';
+          saveMusic().then(function (ok) { if (ok) toast('已移动到「' + nm + '」'); });
+        }
+        return;
+      }
       if (!c || !c.classList || !c.classList.contains('mchk')) return;
       var k = c.getAttribute('data-k');
       if (!k) return;
@@ -675,8 +817,11 @@ try{
     }
     return new Promise(function (resolve, reject) {
       var xhr = new XMLHttpRequest();
+      var catSel = $('musicUploadCat');
+      var cat = catSel ? (catSel.value || '') : '';
       var qs = '/api/music?name=' + encodeURIComponent(niceName) +
-        '&duration=' + Math.round(duration || 0) + '&type=' + encodeURIComponent(type);
+        '&duration=' + Math.round(duration || 0) + '&type=' + encodeURIComponent(type) +
+        '&cat=' + encodeURIComponent(cat);
       xhr.open('POST', qs, true);
       xhr.withCredentials = true;
       xhr.setRequestHeader('Content-Type', type || 'application/octet-stream');
@@ -774,7 +919,7 @@ try{
       });
     });
   }
-  loadMusic();
+  loadCats().then(loadMusic);
 })();
 </script>
 </body>

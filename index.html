@@ -8,7 +8,7 @@
 <meta name="description" content="云端媒体中心：在线播放云端音频与视频、加入本机文件试听；下方热播榜单实时更新，点歌名即可播放。">
 <meta name="app-version" content="1.3.3">
 <!--INLINE_CSS-->
-<script src="assets/app.js?v=20261204b" defer></script>
+<script src="assets/app.js?v=20261205a" defer></script>
 <script>
 try{
   var _m = localStorage.getItem('gy_theme') || 'auto';
@@ -98,12 +98,7 @@ try{
           <button id="musUpload" type="button" title="加入本机音频 / 视频（仅本机试听，不上传）">＋ 本机文件</button>
         </div>
         <div class="mus-list big-list" id="musList"></div>
-        <div class="mus-pager" id="musPager">
-          <button id="musPrevPage" type="button" title="上一页">上一页</button>
-          <span id="musPageInfo">1 / 1</span>
-          <button id="musNextPage" type="button" title="下一页">下一页</button>
-        </div>
-        <p class="hint side-foot">云端曲库由后台统一上传与管理；本机文件只在你自己的浏览器里试听，不会上传。支持 mp3 / wav / m4a / mp4 / webm。</p>
+        <p class="hint side-foot">云端曲库由后台统一上传与管理，按分类折叠展示；本机文件只在你自己的浏览器里试听，不会上传。支持 mp3 / wav / m4a / mp4 / webm。</p>
       </aside>
     </div>
     <input type="file" id="musInput" accept="audio/*,video/*" hidden>
