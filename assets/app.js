@@ -364,6 +364,10 @@
     musVol.value = v;
     musVolTxt.textContent = v + '%';
     musMute.textContent = v === 0 ? '🔇' : (v < 40 ? '🔉' : '🔊');
+    var cv = $('chartVol'), ct = $('chartVolTxt'), cm = $('chartMute');
+    if (cv) cv.value = v;
+    if (ct) ct.textContent = v + '%';
+    if (cm) cm.textContent = v === 0 ? '🔇' : (v < 40 ? '🔉' : '🔊');
     if (radioVol) radioVol.value = v;
     if (radioVolTxt) radioVolTxt.textContent = v + '%';
     if (radioMute) radioMute.textContent = v === 0 ? '🔇' : (v < 40 ? '🔉' : '🔊');
@@ -605,11 +609,13 @@
   var chartAudio = new Audio();
   chartAudio.preload = 'auto';
   chartAudio.crossOrigin = 'anonymous';   // 取实时频谱需要 CORS
+  chartAudio.volume = savedVol / 100;
   var chartTabs = $('chartTabs'), chartList = $('chartList'), chartSub = $('chartSub');
   var chartNow = $('chartNow'), chartNowName = $('chartNowName'), chartPlay = $('chartPlay');
   var chartPrev = $('chartPrev'), chartNext = $('chartNext'), chartMode = $('chartMode');
   var chartWave = $('chartWave');
   var chartSeek = $('chartSeek'), chartTime = $('chartTime'), chartDur = $('chartDur'), chartPlayed = $('chartPlayed');
+  var chartVol = $('chartVol'), chartVolTxt = $('chartVolTxt'), chartMute = $('chartMute');
   var chartsData = null;
   var chartBoard = (function () { try { return localStorage.getItem(CHART_KEY) || 'cn'; } catch (e) { return 'cn'; } })();
   var chartIdx = -1, chartSeeking = false, chartSeekTimer = 0, chartLoadToken = 0;
@@ -1183,6 +1189,10 @@
     chartAudioReady();
     var p = chartAudio.play();
     if (p && p.catch) p.catch(function () {});
+  });
+  if (chartVol) chartVol.addEventListener('input', function () { applyVol(chartVol.value, true); });
+  if (chartMute) chartMute.addEventListener('click', function () {
+    if (savedVol > 0) applyVol(0, true); else applyVol(lastLoudVol, true);
   });
   if (chartTabs) chartTabs.addEventListener('click', function (e) {
     var btn = e.target && e.target.closest ? e.target.closest('button[data-board]') : null;

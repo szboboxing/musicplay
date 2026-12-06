@@ -8,7 +8,7 @@
 <meta name="description" content="云端媒体中心：在线播放云端音频与视频、加入本机文件试听；下方热播榜单实时更新，点歌名即可播放。">
 <meta name="app-version" content="1.3.3">
 <!--INLINE_CSS-->
-<script src="assets/app.js?v=20261205a" defer></script>
+<script src="assets/app.js?v=20261206a" defer></script>
 <script>
 try{
   var _m = localStorage.getItem('gy_theme') || 'auto';
@@ -145,6 +145,11 @@ try{
           </div>
           <span id="chartDur">0:00</span>
           <button id="chartMode" class="chart-mode" type="button" title="当前：顺序播放，点击改为单曲循环">顺序</button>
+        </div>
+        <div class="chart-vol">
+          <button id="chartMute" type="button" title="静音 / 恢复">🔊</button>
+          <input type="range" id="chartVol" min="0" max="100" value="60" step="1" aria-label="榜单音量">
+          <span id="chartVolTxt">60%</span>
         </div>
       </div>
 
